@@ -276,3 +276,44 @@ def test_about_me_trouble_is_a_warning_not_a_problem(drive, client, conn, owner)
 ])
 def test_has_about_answers(text, answered):
     assert ps.has_about_answers(text) is answered
+
+
+def _unlink(conn, user_id):
+    for kind in ("library", "resume", "about"):
+        conn.execute("DELETE FROM app_state WHERE key = ?", (f"{user_id}:profile_doc:{kind}",))
+    conn.commit()
+
+
+def test_link_uses_the_docs_in_profile_and_pulls_them(drive, client, conn, owner):
+    """Docs set up elsewhere (another server, no stored ids here) are linked and read, never rewritten."""
+    docs = ps.setup_profile_docs(client, conn, owner, overwrite=False)
+    drive.edit(docs.library["id"], DOCS_EXPORT.encode())
+    _seed_db(conn, owner, library=SAMPLE)
+    _unlink(conn, owner)
+    result = ps.link_profile_docs(client, conn, owner, is_owner=True)
+    assert result.ok and result.changed
+    linked = ps.profile_docs(conn, owner)
+    assert linked.library["id"] == docs.library["id"] and linked.resume["id"] == docs.resume["id"]
+    assert linked.about["id"] == docs.about["id"] and linked.library["synced_at"]
+    assert drive.store[docs.library["id"]]["content"] == DOCS_EXPORT.encode()
+    assert load_profile(conn, owner).content_library_md != SAMPLE
+    assert len(_docs(drive)) == 3
+
+
+def test_link_without_the_docs_keeps_nothing(client, conn, owner):
+    result = ps.link_profile_docs(client, conn, owner, is_owner=True)
+    assert not result.ok and result.problems == [
+        "There's no Content Library Doc in Strelitzia/Profile to use.",
+        "There's no Base Resume Doc in Strelitzia/Profile to use."]
+    assert ps.profile_docs(conn, owner) == ps.ProfileDocs()
+
+
+def test_link_with_a_library_problem_restores_the_old_links(drive, client, conn, owner):
+    _seed_db(conn, owner)
+    docs = ps.setup_profile_docs(client, conn, owner, overwrite=False)
+    drive.edit(docs.library["id"], b"# Nothing here\n")
+    _unlink(conn, owner)
+    result = ps.link_profile_docs(client, conn, owner, is_owner=True)
+    assert not result.ok and result.problems
+    assert ps.profile_docs(conn, owner) == ps.ProfileDocs()
+    assert load_profile(conn, owner).content_library_md == SAMPLE

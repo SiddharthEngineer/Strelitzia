@@ -108,6 +108,33 @@ describe('ClaudeSetupPage', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('Use these Docs links the existing Docs without replacing them, and shows why when it cannot', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getClaudeSetup).mockResolvedValue(setup());
+    vi.mocked(api.setupProfileDocs).mockResolvedValue({ ok: false, existing: ['Content Library', 'Base Resume'] });
+    vi.mocked(api.linkProfileDocs).mockResolvedValueOnce({
+      ...profile(null), ok: false, changed: false, warnings: [],
+      problems: ['The project “X” in the Content Library Doc has no Angles.'],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Set up Profile Docs' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('You already have Content Library and Base Resume in Strelitzia/Profile.');
+    await user.click(within(dialog).getByRole('button', { name: 'Use these Docs' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't use the Docs; nothing changed.");
+    expect(screen.getByRole('alert')).toHaveTextContent('has no Angles');
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+    vi.mocked(api.linkProfileDocs).mockResolvedValueOnce({
+      ...profile(DOCS), ok: true, changed: true, warnings: [], problems: [],
+    });
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Use these Docs' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Using your Profile Docs: the app read them in.');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Profile Docs' })).toBeInTheDocument();
+    expect(api.setupProfileDocs).not.toHaveBeenCalledWith(true);
+  });
+
   it("says what's lost when the app never synced the Docs, and uses only the named Docs' sync time", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getClaudeSetup).mockResolvedValue(setup({ profile_docs: {

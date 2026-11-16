@@ -168,6 +168,21 @@ def test_sync_before_setup_is_409(client, conn, drive):
     assert client.post("/strelitzia/dashboard/api/profile/docs/sync").status_code == 409
 
 
+def test_profile_docs_link_uses_existing_docs(client, conn, drive):
+    _seed(conn)
+    assert client.post("/strelitzia/dashboard/api/profile/docs/setup", json={"overwrite": False}).status_code == 200
+    lib_id = next(f["id"] for f in drive.store.values() if f["name"] == "Content Library")
+    drive.edit(lib_id, _library_text().replace("Superset, SQL checks.", "Superset, SQL checks, pandas.").encode())
+    conn.execute("DELETE FROM app_state WHERE key LIKE '%:profile_doc:%'")
+    conn.commit()
+    r = client.post("/strelitzia/dashboard/api/profile/docs/link")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is True and body["problems"] == [] and "pandas" in body["content_library_md"]
+    assert body["profile_docs"]["library"]["url"] and body["profile_docs"]["library"]["synced_at"]
+    assert len([f for f in drive.store.values() if f["name"] == "Content Library"]) == 1
+
+
 def test_setup_needs_drive(client, conn):
     r = client.post("/strelitzia/dashboard/api/profile/docs/setup", json={})
     assert r.status_code == 409 and "Connect Google Drive" in r.json()["detail"]
@@ -177,6 +192,7 @@ def test_profile_docs_are_owner_only(client, conn, drive, monkeypatch):
     act_as(monkeypatch, second_user(conn))
     assert client.post("/strelitzia/dashboard/api/profile/docs/setup", json={}).status_code == 403
     assert client.post("/strelitzia/dashboard/api/profile/docs/sync").status_code == 403
+    assert client.post("/strelitzia/dashboard/api/profile/docs/link").status_code == 403
 
 
 # --- Sync now drafts the blank fields from the Base Resume ---

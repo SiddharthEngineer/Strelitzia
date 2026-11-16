@@ -34,6 +34,8 @@ beforeEach(() => {
   vi.mocked(api.getJob).mockResolvedValue(jobDetail());
   vi.mocked(api.listJobTasks).mockResolvedValue([]);
   vi.mocked(api.listJobReviews).mockResolvedValue([]);
+  // Open in Claude copies through copyTextLater, which ends in copyText here (no ClipboardItem); the tests watch copyText.
+  vi.mocked(api.copyTextLater).mockImplementation(async (text) => api.copyText(await text));
 });
 
 afterEach(() => {
@@ -262,6 +264,19 @@ describe('JobPage Claude workbench', () => {
     expect(within(alert).getByRole('list', { name: 'Problems' })).toHaveTextContent('needs your input: why Acme?');
     await user.click(within(alert).getByRole('button', { name: 'Copy fix prompt' }));
     expect(api.copyText).toHaveBeenCalledWith(expect.stringContaining('why Acme?'));
+  });
+
+  it('starts copying the prompt while the packet is still being written', async () => {
+    const user = userEvent.setup();
+    let resolve!: (p: typeof PACKET) => void;
+    vi.mocked(api.openPacket).mockReturnValue(new Promise((res) => { resolve = res; }));
+    renderJob();
+    await user.click((await step('Resume')).getByRole('button', { name: 'Open in Claude' }));
+    expect(api.copyTextLater).toHaveBeenCalledTimes(1);
+    expect(api.copyText).not.toHaveBeenCalled();
+    await act(async () => resolve(PACKET));
+    expect(await screen.findByRole('status')).toHaveTextContent('Copied the prompt');
+    expect(api.copyText).toHaveBeenCalledWith(PACKET.prompt);
   });
 
   it('a failed copy shows the prompt to copy by hand', async () => {

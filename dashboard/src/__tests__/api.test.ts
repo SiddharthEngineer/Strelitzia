@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  activeRescoreAll, addJob, ApiError, checkDrafts, jobsQueryString, linkContact, listJobs, onUnauthorized, openCoverPacket, openPacket, putDescription,
+  activeRescoreAll, addJob, ApiError, checkDrafts, copyTextLater, jobsQueryString, linkContact, listJobs, onUnauthorized, openCoverPacket, openPacket, putDescription,
   rescore, rescoreAll, savePreferences, setStatus,
 } from '../api';
 import type { Preferences } from '../types';
@@ -181,5 +181,43 @@ describe('401 handling', () => {
     mockFetch(403, { detail: 'Only the owner can manage users' });
     await expect(listJobs()).rejects.toBeInstanceOf(ApiError);
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('copyTextLater', () => {
+  class FakeItem {
+    constructor(public items: Record<string, Promise<Blob>>) {}
+  }
+  function clipboard(write: (items: FakeItem[]) => Promise<void>) {
+    const writeFn = vi.fn(write);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('ClipboardItem', FakeItem);
+    vi.stubGlobal('navigator', { clipboard: { write: writeFn, writeText } });
+    return { write: writeFn, writeText };
+  }
+  const waitForItem = async ([item]: FakeItem[]) => { await item.items['text/plain']; };
+
+  it('starts the clipboard write before the text arrives', async () => {
+    const { write, writeText } = clipboard(waitForItem);
+    let resolve!: (t: string) => void;
+    const done = copyTextLater(new Promise<string>((res) => { resolve = res; }));
+    expect(write).toHaveBeenCalledTimes(1);  // inside the click, not after the request
+    resolve('the prompt');
+    await done;
+    const blob = await write.mock.calls[0][0][0].items['text/plain'];
+    expect(await blob.text()).toBe('the prompt');
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('falls back to writeText when the write is refused', async () => {
+    const { writeText } = clipboard(async () => { throw new Error('NotAllowedError'); });
+    await copyTextLater(Promise.resolve('the prompt'));
+    expect(writeText).toHaveBeenCalledWith('the prompt');
+  });
+
+  it('rejects with the request error and copies nothing when the request fails', async () => {
+    const { writeText } = clipboard(waitForItem);
+    await expect(copyTextLater(Promise.reject(new Error('Drive is down')))).rejects.toThrow('Drive is down');
+    expect(writeText).not.toHaveBeenCalled();
   });
 });

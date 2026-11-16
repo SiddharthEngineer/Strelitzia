@@ -3,7 +3,7 @@ import type {
   AddJobInput, AddJobResult, AuthMe, GraderComparison, ClaudeSetup, Contact, CoverPacketResult, DeleteJobResult, DraftCheckOutcome, DraftKind, ContactFields, ContactListItem, ContactWithJobs,
   Facets, Interview, ImportResult, InterviewFields, JobDetail, JobList, JobPatch, JobQuery, PacketResult,
   Preferences, PreferencesResponse, ProfileDocsSetupOutcome,
-  ProfileResponse, ProfileSave, ProfileSyncResult, ReassessPreview, ReassessScope, Relation, RescoreAllResult,
+  ProfileLinkResult, ProfileResponse, ProfileSave, ProfileSyncResult, ReassessPreview, ReassessScope, Relation, RescoreAllResult,
   RescorePreview, ReviewDetail, ReviewGrader, ReviewImportOutcome, ReviewSummary, SavePreferencesResult, Task,
   UserStatus,
 } from './types';
@@ -153,6 +153,12 @@ export async function setupProfileDocs(overwrite: boolean): Promise<ProfileDocsS
   }
 }
 
+/** Use the Profile Docs already in Strelitzia/Profile (set up from another server, say) without rewriting them, and
+ * pull them. */
+export function linkProfileDocs(): Promise<ProfileLinkResult> {
+  return request<ProfileLinkResult>('/profile/docs/link', { method: 'POST' });
+}
+
 /** Pull the Profile Docs now. */
 export function syncProfileDocs(): Promise<ProfileSyncResult> {
   return request<ProfileSyncResult>('/profile/docs/sync', { method: 'POST' });
@@ -161,6 +167,22 @@ export function syncProfileDocs(): Promise<ProfileSyncResult> {
 /** Forget the user's Google Drive token (their files stay in their Drive). */
 export function disconnectDrive(): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>('/drive/disconnect', { method: 'POST' });
+}
+
+/** Copy text that is still being fetched. The clipboard write starts inside the click, so a slow request (Open in
+ * Claude writes Docs to Drive for seconds) doesn't outlast the browser's user-activation window and get refused.
+ * Falls back to copyText once the text arrives. Rejects with the request's error when the request fails. */
+export async function copyTextLater(text: Promise<string>): Promise<void> {
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    const blob = text.then((t) => new Blob([t], { type: 'text/plain' }));
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+      return;
+    } catch {
+      await text;  // a failed request is the caller's error; a refused write falls through to copyText
+    }
+  }
+  await copyText(await text);
 }
 
 /** Copy text to the clipboard (with a fallback for browsers without the async clipboard API). */

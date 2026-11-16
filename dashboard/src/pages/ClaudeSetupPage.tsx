@@ -41,6 +41,8 @@ export default function ClaudeSetupPage() {
   const [copied, setCopied] = useState(false);
   // The Docs that setup would overwrite (asked before it does).
   const [existing, setExisting] = useState<string[] | null>(null);
+  // What Use these Docs found wrong (nothing was linked then), or that it worked.
+  const [linked, setLinked] = useState<{ ok: boolean; messages: string[] } | null>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -63,6 +65,7 @@ export default function ClaudeSetupPage() {
   }
 
   const setUpDocs = (overwrite: boolean) => run(async () => {
+    setLinked(null);
     const res = await api.setupProfileDocs(overwrite);
     if (!res.ok) {
       setExisting(res.existing);
@@ -70,6 +73,14 @@ export default function ClaudeSetupPage() {
     }
     setExisting(null);
     setSetup((s) => (s ? { ...s, profile_docs: res.profile.profile_docs } : s));
+  });
+
+  const linkDocs = () => run(async () => {
+    const res = await api.linkProfileDocs();
+    setLinked({ ok: res.ok, messages: res.ok ? res.warnings : res.problems });
+    if (!res.ok) return;
+    setExisting(null);
+    setSetup((s) => (s ? { ...s, profile_docs: res.profile_docs } : s));
   });
 
   const disconnect = () => run(async () => {
@@ -133,9 +144,20 @@ export default function ClaudeSetupPage() {
             can be deleted.
           </p>
           {setup.profile_docs && <ProfileDocLinks docs={setup.profile_docs} label="Profile Docs" />}
+          {linked && (
+            <div className={linked.ok ? 'notice' : 'notice error'} role={linked.ok ? 'status' : 'alert'}>
+              {linked.ok ? 'Using your Profile Docs: the app read them in.' : "Couldn't use the Docs; nothing changed."}
+              {linked.messages.length > 0 && <ul>{linked.messages.map((m) => <li key={m}>{m}</li>)}</ul>}
+            </div>
+          )}
           {existing ? (
             // setup_profile_docs rewrites the Docs from the app's last-synced copy, so newer edits in the Docs are lost.
             <div className="notice warning" role="alertdialog" aria-label="Replace the Profile Docs?">
+              <p>
+                <strong>You already have {joinNames(existing)} in Strelitzia/Profile.</strong> If they're yours (set up
+                from another Strelitzia server, for example), use them: the app reads them in and changes nothing in
+                them.
+              </p>
               <p>
                 <strong>This replaces the text of {joinNames(existing)}.</strong> They'll be rewritten from the app's
                 last-synced copy (the example templates where that copy is empty).{' '}
@@ -144,7 +166,8 @@ export default function ClaudeSetupPage() {
                   : "The app hasn't synced them, so what's in them now will be lost."}{' '}
                 Use Sync now on the Profile page first to keep them.
               </p>
-              <button type="button" className="primary" disabled={busy} onClick={() => setUpDocs(true)}>Replace the Docs</button>{' '}
+              <button type="button" className="primary" disabled={busy} onClick={linkDocs}>Use these Docs</button>{' '}
+              <button type="button" disabled={busy} onClick={() => setUpDocs(true)}>Replace the Docs</button>{' '}
               <button type="button" disabled={busy} onClick={() => setExisting(null)}>Cancel</button>
             </div>
           ) : (

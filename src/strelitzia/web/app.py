@@ -1130,6 +1130,21 @@ def setup_profile_docs(body: ProfileDocsSetup, request: Request):
     return get_profile(request)
 
 
+@api.post("/profile/docs/link")
+def link_profile_docs(request: Request) -> dict:
+    """Use the Profile Docs already in Strelitzia/Profile/ (no rewrite) and pull them. Problems come back in the body
+    (200): nothing was linked or saved then."""
+    from strelitzia import profile_sync
+
+    conn = db_conn(request)
+    user = current_user(request)
+    _owner_content(user)
+    client = _require_drive(request)
+    result = profile_sync.link_profile_docs(client, conn, user.id, is_owner=user.role == "owner")
+    return {"ok": result.ok, "problems": result.problems, "warnings": result.warnings, "changed": result.changed,
+            **get_profile(request)}
+
+
 @api.post("/profile/docs/sync")
 def sync_profile_docs(request: Request) -> dict:
     """Pull the Profile Docs now. Problems come back in the body (200): nothing was saved then. Warnings (About me)

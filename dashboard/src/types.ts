@@ -526,6 +526,9 @@ export interface ProfileSyncResult extends ProfileResponse {
   parse_error: string | null;
 }
 
+/** POST /profile/docs/link: use the Docs already in Strelitzia/Profile and pull them (problems: nothing was kept). */
+export type ProfileLinkResult = Omit<ProfileSyncResult, 'draft' | 'parse_error'>;
+
 /** POST /profile/docs/setup: done, or the names of the Docs it would overwrite. */
 export type ProfileDocsSetupOutcome = { ok: true; profile: ProfileResponse } | { ok: false; existing: string[] };
 

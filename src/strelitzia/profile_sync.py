@@ -200,6 +200,55 @@ def setup_profile_docs(client, conn, user_id: str, *, overwrite: bool) -> Profil
     return docs
 
 
+def link_profile_docs(client, conn, user_id: str, *, is_owner: bool) -> SyncResult:
+    """Use the Profile Docs already in Strelitzia/Profile/ and pull them, instead of rewriting them from the database.
+
+    For a user whose Docs exist but aren't linked here: set up from another server of this app (preprod and prod share a
+    Google client, so each sees the other's files) or a lost link. Docs stay untouched. Nothing is kept when Content
+    Library or Base Resume isn't there or the pull finds problems: the old links (or none) come back.
+    """
+    docs = profile_docs(conn, user_id)
+    found: dict[str, dict] = {}
+    folder_id = None
+    for kind, name in PROFILE_DOCS.items():
+        stored = getattr(docs, kind) or {}
+        meta = client.doc_meta(stored["id"]) if stored.get("id") else None
+        if not meta or meta.get("trashed"):
+            folder_id = folder_id or client.ensure_folder_path(profile_folder_path())
+            meta = client.find_doc(folder_id, name)
+        if meta:
+            found[kind] = meta
+    folder = "/".join(profile_folder_path())
+    missing = [PROFILE_DOCS[k] for k in PROFILE_DOCS if k != "about" and k not in found]
+    if missing:
+        return SyncResult(ok=False, changed=False,
+                          problems=[f"There's no {name} Doc in {folder} to use." for name in missing])
+    previous = {kind: getattr(docs, kind) for kind in PROFILE_DOCS}
+
+    def restore() -> None:
+        conn.rollback()
+        for kind, state in previous.items():
+            if state:
+                _save_state(conn, user_id, kind, state)
+            else:
+                conn.execute("DELETE FROM app_state WHERE key = ?", (_STATE_KEY.format(user_id, kind),))
+        conn.commit()
+
+    for kind, meta in found.items():
+        # No synced_at until the pull: the app hasn't read these Docs yet.
+        _save_state(conn, user_id, kind, {"id": meta["id"], "url": meta.get("webViewLink") or "",
+                                          "synced_at": None, "modified": None})
+    conn.commit()
+    try:
+        result = pull_profile(client, conn, user_id, is_owner=is_owner)
+    except BaseException:
+        restore()
+        raise
+    if not result.ok:
+        restore()
+    return result
+
+
 def _library_problems(text: str) -> list[str]:
     name = PROFILE_DOCS["library"]
     try:

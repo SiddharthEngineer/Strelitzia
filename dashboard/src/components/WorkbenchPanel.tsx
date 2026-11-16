@@ -64,10 +64,20 @@ function Step({ job, kind, onSaved, blocked }: StepProps) {
     setOpening(true);
     setProblem(null);
     setCopied(null);
+    // Start the copy before awaiting anything: the browser only allows it while the click is recent.
+    const opened: Promise<PacketResult | CoverPacketResult> = resume
+      ? api.openPacket(job.key) : api.openCoverPacket(job.key);
+    const copy = api.copyTextLater(opened.then((p) => p.prompt));
+    copy.catch(() => {});  // a failed request is reported below; this keeps it from being an unhandled rejection
     try {
-      const p = resume ? await api.openPacket(job.key) : await api.openCoverPacket(job.key);
+      const p = await opened;
       setPacket(p);
-      await copyPrompt(p.prompt);
+      try {
+        await copy;
+        setCopied('ok');
+      } catch {
+        setCopied('failed');
+      }
     } catch (err) {
       setProblem(failure(err));
     } finally {
