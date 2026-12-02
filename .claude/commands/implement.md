@@ -28,7 +28,8 @@ argument-hint: <agents/plans/<slug>.md> [--unattended]
 
 ## 2. Finish
 1. `scripts/validate.sh --full`, plus every command in the plan's **Validation** section. All must pass.
-2. Self-review: run the `/code-review` skill on the branch diff and fix anything real it finds, then re-validate.
+2. Self-review: run `/code-review low` on the branch diff (low effort: the validator runs its own full review after) and fix
+   anything real it finds, then re-validate.
 3. Set the plan's **Status** (✅ if every task is done) and the ROADMAP row. Commit.
 4. Ship:
    - **Interactive:** run `/ship`.
