@@ -34,3 +34,7 @@ under `~/.strelitzia`. The old `applypilot` CLI, `APPLYPILOT_*` env vars and `~/
   Google account. The user signs it in once in a dedicated browser profile; agents never handle its password or 2FA (`agents/DEPLOY.md`).
 - Prod deploys are the user's call (`agents/DEPLOY.md`). Never `chown`, force-push, drop volumes or databases, or run as root.
 - When a plan task finishes: set its Status in the plan and the ROADMAP row. Git history and PRs are the changelog.
+
+## Landing changes
+
+Use the configured base branch. Push narrowly scoped docs, plans, and roadmap edits directly after validation with a normal fast-forward push. Use two substantive files and 25 changed lines as the ceiling, excluding plan bookkeeping. Changes to auth, permissions, data, CI, deploys, release controls, or runner behavior require a PR regardless of size. Once the installed release tooling supports direct code commits, small reversible runtime fixes can also go direct if they pass the same limits and risk gate. Merge reviewed PRs after independent review and green CI. Run any browser acceptance checks against the tagged release batch.
